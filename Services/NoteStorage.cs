@@ -1,169 +1,135 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
+using System.Text.Json;
 using notatnik.Models;
 
 namespace notatnik.Services;
 
-public partial class NoteStorage
+public sealed record NoteLoadResult(IReadOnlyList<Note> Notes, string? ErrorMessage);
+
+public interface INoteStorage
 {
-    private const string DateFormat = "yyyy-MM-dd HH:mm";
+    string FilePath { get; }
+    NoteLoadResult LoadNotes();
+    void SaveNotes(IEnumerable<Note> notes);
+}
+
+public sealed class NoteStorage : INoteStorage
+{
+    private const string AppDirectoryName = "Notatnik";
+    private const string NotesFileName = "notes.json";
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
-    [GeneratedRegex(@"^## (\d{4}-\d{2}-\d{2} \d{2}:\d{2})\s+[—–-]\s*(.*)$")]
-    private static partial Regex HeaderRegex();
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
 
     public string FilePath { get; }
 
     public NoteStorage(string? filePath = null)
     {
-        FilePath = filePath ?? Path.Combine(ResolveProjectDirectory(), "notatki.md");
+        FilePath = filePath ?? GetDefaultFilePath();
     }
 
-    public List<Note> LoadNotes()
+    public static string GetDefaultFilePath()
+    {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        return Path.Combine(appData, AppDirectoryName, NotesFileName);
+    }
+
+    public NoteLoadResult LoadNotes()
     {
         if (!File.Exists(FilePath))
         {
-            return [];
+            return new NoteLoadResult([], null);
         }
 
-        var text = File.ReadAllText(FilePath, Encoding.UTF8);
-        if (string.IsNullOrWhiteSpace(text))
+        try
         {
-            return [];
+            var json = File.ReadAllText(FilePath, Encoding.UTF8);
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return new NoteLoadResult([], null);
+            }
+
+            var notes = JsonSerializer.Deserialize<List<Note>>(json, JsonOptions);
+            if (notes is null)
+            {
+                return new NoteLoadResult([], "Plik z notatkami ma nieprawidłową strukturę JSON.");
+            }
+
+            var validNotes = notes
+                .Where(n => n is not null)
+                .OrderByDescending(n => n.UpdatedAt)
+                .ToList();
+
+            return new NoteLoadResult(validNotes, null);
         }
-
-        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-        var notes = new List<Note>();
-
-        DateTime? currentDate = null;
-        string? currentTitle = null;
-        var bodyLines = new List<string>();
-
-        void FlushCurrent()
+        catch (JsonException)
         {
-            if (currentTitle is null || currentDate is null)
-            {
-                return;
-            }
-
-            // Usuń pojedynczą pustą linię po nagłówku oraz puste linie oddzielające kolejny wpis
-            var start = 0;
-            if (bodyLines.Count > 0 && string.IsNullOrEmpty(bodyLines[0]))
-            {
-                start = 1;
-            }
-
-            var end = bodyLines.Count - 1;
-            while (end >= start && string.IsNullOrEmpty(bodyLines[end]))
-            {
-                end--;
-            }
-
-            var content = start <= end
-                ? string.Join(Environment.NewLine, bodyLines.GetRange(start, end - start + 1))
-                : string.Empty;
-
-            notes.Add(new Note
-            {
-                Title = currentTitle,
-                Content = content,
-                UpdatedAt = currentDate.Value
-            });
+            return new NoteLoadResult([], "Plik z notatkami jest uszkodzony (niepoprawny format JSON). Rozpoczęto z pustą listą.");
         }
-
-        foreach (var line in lines)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            var match = HeaderRegex().Match(line);
-            if (match.Success &&
-                DateTime.TryParseExact(
-                    match.Groups[1].Value,
-                    DateFormat,
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.None,
-                    out var parsedDate))
-            {
-                FlushCurrent();
-                currentDate = parsedDate;
-                currentTitle = match.Groups[2].Value.Trim();
-                bodyLines.Clear();
-            }
-            else if (currentTitle is not null)
-            {
-                bodyLines.Add(line);
-            }
+            return new NoteLoadResult([], $"Nie można odczytać pliku z notatkami: {ex.Message}");
         }
-
-        FlushCurrent();
-        return notes;
     }
 
     public void SaveNotes(IEnumerable<Note> notes)
     {
+        ArgumentNullException.ThrowIfNull(notes);
+
         var directory = Path.GetDirectoryName(FilePath);
-        if (!string.IsNullOrEmpty(directory))
+        if (string.IsNullOrEmpty(directory))
         {
-            Directory.CreateDirectory(directory);
+            directory = Directory.GetCurrentDirectory();
         }
+
+        Directory.CreateDirectory(directory);
 
         var ordered = notes
             .OrderByDescending(n => n.UpdatedAt)
             .ToList();
 
-        var sb = new StringBuilder();
-        for (var i = 0; i < ordered.Count; i++)
+        var json = JsonSerializer.Serialize(ordered, JsonOptions);
+        var tempPath = Path.Combine(directory, $"{Path.GetFileName(FilePath)}.{Guid.NewGuid():N}.tmp");
+
+        try
         {
-            var note = ordered[i];
-            var singleLineTitle = note.Title
-                .Replace("\r\n", " ")
-                .Replace('\n', ' ')
-                .Replace('\r', ' ')
-                .Trim();
-
-            var normalizedContent = note.Content
-                .Replace("\r\n", "\n")
-                .Replace('\r', '\n')
-                .TrimEnd('\n');
-
-            sb.Append("## ")
-              .Append(note.UpdatedAt.ToString(DateFormat, CultureInfo.InvariantCulture))
-              .Append(" — ")
-              .Append(singleLineTitle)
-              .Append('\n');
-
-            if (!string.IsNullOrEmpty(normalizedContent))
+            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream, Utf8NoBom))
             {
-                sb.Append('\n')
-                  .Append(normalizedContent)
-                  .Append('\n');
+                writer.Write(json);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
             }
 
-            if (i < ordered.Count - 1)
-            {
-                sb.Append('\n');
-            }
+            File.Move(tempPath, FilePath, overwrite: true);
         }
-
-        File.WriteAllText(FilePath, sb.ToString(), Utf8NoBom);
+        catch
+        {
+            TryDeleteTempFile(tempPath);
+            throw;
+        }
     }
 
-    private static string ResolveProjectDirectory()
+    private static void TryDeleteTempFile(string tempPath)
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
+        try
         {
-            if (dir.GetFiles("*.csproj").Length > 0)
+            if (File.Exists(tempPath))
             {
-                return dir.FullName;
+                File.Delete(tempPath);
             }
-
-            dir = dir.Parent;
         }
-
-        return Directory.GetCurrentDirectory();
+        catch
+        {
+            // Ignorujemy błąd sprzątania pliku tymczasowego, aby nie zasłonić właściwego wyjątku.
+        }
     }
 }
