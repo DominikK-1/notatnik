@@ -1,6 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
-using System.Linq;
+using System.Text;
 using notatnik.Models;
 using notatnik.Services;
 
@@ -15,7 +16,7 @@ public sealed class NoteStorageTests : IDisposable
     {
         _tempDirectory = Path.Combine(Path.GetTempPath(), $"notatnik-tests-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempDirectory);
-        _notesFilePath = Path.Combine(_tempDirectory, "notes.json");
+        _notesFilePath = Path.Combine(_tempDirectory, "notatki.md");
     }
 
     public void Dispose()
@@ -27,13 +28,11 @@ public sealed class NoteStorageTests : IDisposable
     }
 
     [Fact]
-    public void GetDefaultFilePath_PointsToApplicationDataNotatnikNotesJson()
+    public void GetDefaultFilePath_PointsToNotatkiMd()
     {
         var defaultPath = NoteStorage.GetDefaultFilePath();
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
 
-        Assert.StartsWith(appData, defaultPath);
-        Assert.Equal("notes.json", Path.GetFileName(defaultPath));
+        Assert.Equal("notatki.md", Path.GetFileName(defaultPath));
     }
 
     [Fact]
@@ -48,68 +47,76 @@ public sealed class NoteStorageTests : IDisposable
     }
 
     [Fact]
-    public void LoadNotes_WhenFileIsCorrupted_ReturnsEmptyWithErrorMessage()
-    {
-        File.WriteAllText(_notesFilePath, "{ invalid json [");
-        var storage = new NoteStorage(_notesFilePath);
-
-        var result = storage.LoadNotes();
-
-        Assert.Empty(result.Notes);
-        Assert.False(string.IsNullOrWhiteSpace(result.ErrorMessage));
-    }
-
-    [Fact]
-    public void SaveNotesAndLoadNotes_RoundTripsAndSortsNewestFirst()
+    public void SaveNotesAndLoadNotes_UsesMarkdownFormatWithPolishCharactersAndNewestFirst()
     {
         var storage = new NoteStorage(_notesFilePath);
         var older = new Note
         {
-            Id = Guid.NewGuid(),
-            Title = "Starsza",
-            Content = "Treść starszej",
-            UpdatedAt = new DateTimeOffset(2026, 1, 10, 12, 0, 0, TimeSpan.Zero)
+            Title = "Zakupy",
+            Content = "mleko\nchleb",
+            UpdatedAt = new DateTimeOffset(2026, 9, 7, 9, 15, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 9, 7, 9, 15, 0)))
         };
         var newer = new Note
         {
-            Id = Guid.NewGuid(),
-            Title = "Nowsza",
-            Content = "Linia 1\nLinia 2",
-            UpdatedAt = new DateTimeOffset(2026, 1, 15, 18, 30, 0, TimeSpan.FromHours(1))
+            Title = "Zażółć gęślą jaźń - plan",
+            Content = "Pierwsza linia\nDruga linia z ąęćłńóśźż",
+            UpdatedAt = new DateTimeOffset(2026, 9, 8, 14, 32, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 9, 8, 14, 32, 0)))
         };
 
         storage.SaveNotes([older, newer]);
-        var result = storage.LoadNotes();
 
+        var rawMarkdown = File.ReadAllText(_notesFilePath, Encoding.UTF8);
+        var expected =
+            "## 2026-09-08 14:32 — Zażółć gęślą jaźń - plan\n" +
+            "\n" +
+            "Pierwsza linia\n" +
+            "Druga linia z ąęćłńóśźż\n" +
+            "\n" +
+            "## 2026-09-07 09:15 — Zakupy\n" +
+            "\n" +
+            "mleko\n" +
+            "chleb\n";
+
+        Assert.Equal(expected, rawMarkdown);
+        Assert.DoesNotContain("\\u", rawMarkdown);
+
+        var result = storage.LoadNotes();
         Assert.Null(result.ErrorMessage);
         Assert.Equal(2, result.Notes.Count);
-        Assert.Equal(newer.Id, result.Notes[0].Id);
-        Assert.Equal("Nowsza", result.Notes[0].Title);
-        Assert.Equal("Linia 1\nLinia 2", result.Notes[0].Content);
-        Assert.Equal(newer.UpdatedAt, result.Notes[0].UpdatedAt);
-        Assert.Equal(older.Id, result.Notes[1].Id);
-
-        var tempFiles = Directory.GetFiles(_tempDirectory, "*.tmp");
-        Assert.Empty(tempFiles);
+        Assert.Equal("Zażółć gęślą jaźń - plan", result.Notes[0].Title);
+        Assert.Equal($"Pierwsza linia{Environment.NewLine}Druga linia z ąęćłńóśźż", result.Notes[0].Content);
+        Assert.Equal("Zakupy", result.Notes[1].Title);
+        Assert.Equal($"mleko{Environment.NewLine}chleb", result.Notes[1].Content);
     }
 
     [Fact]
-    public void SaveNotes_OverwritesExistingFileSafely()
+    public void SaveNotes_AfterFiveAdditions_KeepsAllFiveNotesWithNewestFirst()
     {
         var storage = new NoteStorage(_notesFilePath);
-        storage.SaveNotes([
-            new Note { Title = "Pierwsza", Content = "A", UpdatedAt = DateTimeOffset.UtcNow }
-        ]);
+        var baseTime = new DateTime(2026, 12, 3, 10, 0, 0);
+        var offset = TimeZoneInfo.Local.GetUtcOffset(baseTime);
+        var notes = new List<Note>();
 
-        storage.SaveNotes([
-            new Note { Title = "Druga", Content = "B", UpdatedAt = DateTimeOffset.UtcNow }
-        ]);
+        for (var i = 1; i <= 5; i++)
+        {
+            notes.Insert(0, new Note
+            {
+                Title = $"Notatka nr {i} - ąęóś",
+                Content = $"Treść notatki {i}",
+                UpdatedAt = new DateTimeOffset(baseTime.AddMinutes(i), offset)
+            });
+
+            storage.SaveNotes(notes);
+        }
 
         var result = storage.LoadNotes();
 
         Assert.Null(result.ErrorMessage);
-        var single = Assert.Single(result.Notes);
-        Assert.Equal("Druga", single.Title);
-        Assert.Equal("B", single.Content);
+        Assert.Equal(5, result.Notes.Count);
+        Assert.Equal("Notatka nr 5 - ąęóś", result.Notes[0].Title);
+        Assert.Equal("Notatka nr 4 - ąęóś", result.Notes[1].Title);
+        Assert.Equal("Notatka nr 3 - ąęóś", result.Notes[2].Title);
+        Assert.Equal("Notatka nr 2 - ąęóś", result.Notes[3].Title);
+        Assert.Equal("Notatka nr 1 - ąęóś", result.Notes[4].Title);
     }
 }

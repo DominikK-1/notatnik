@@ -175,10 +175,6 @@ public sealed class MainWindowViewModel : ViewModelBase
             _storage.SaveNotes(Notes);
             StatusMessage = $"Zapisano notatkę „{trimmedTitle}”.";
         }
-        catch (Exception ex)
-        {
-            StatusMessage = $"Błąd zapisu: {ex.Message}";
-        }
         finally
         {
             _isUpdatingSelection = false;
