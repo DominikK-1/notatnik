@@ -143,7 +143,7 @@ public partial class NoteStorage
 
             if (i < ordered.Count - 1)
             {
-                sb.Append('\n');
+                sb.Append("\n\n");
             }
         }
 
