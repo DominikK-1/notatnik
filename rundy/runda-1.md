@@ -1,7 +1,7 @@
 # Runda 1 – wynik na dysku
 
 ## Nazwa pliku
-`notes.json` *(podmień na dokładną nazwę pliku z dysku, jeśli nazywa się inaczej)*
+`notes.json`
 
 ## Zawartość pliku
 
@@ -22,3 +22,4 @@
     "FormattedDate": "26.11.2026 11:20"
   }
 ]
+```

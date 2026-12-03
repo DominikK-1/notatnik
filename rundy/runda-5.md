@@ -2,7 +2,7 @@
 
 ## Nazwa pliku
 
-`notes.json` *(podmień na dokładną nazwę pliku `.json` z dysku, jeśli nazywa się inaczej)*
+`notes.json`
 
 ## Zawartość pliku
 
