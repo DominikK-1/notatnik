@@ -139,27 +139,38 @@ public sealed class MainWindowViewModel : ViewModelBase
         var content = Content ?? string.Empty;
 
         _isUpdatingSelection = true;
+        Note? addedNote = null;
+        Note? editedNote = null;
+        string? previousTitle = null;
+        string? previousContent = null;
+        DateTimeOffset previousUpdatedAt = default;
+        var previousIndex = -1;
+
         try
         {
             if (SelectedNote is not null)
             {
-                var existingNote = SelectedNote;
-                existingNote.Title = trimmedTitle;
-                existingNote.Content = content;
-                existingNote.UpdatedAt = DateTimeOffset.Now;
+                editedNote = SelectedNote;
+                previousTitle = editedNote.Title;
+                previousContent = editedNote.Content;
+                previousUpdatedAt = editedNote.UpdatedAt;
+                previousIndex = Notes.IndexOf(editedNote);
 
-                var currentIndex = Notes.IndexOf(existingNote);
-                if (currentIndex > 0)
+                editedNote.Title = trimmedTitle;
+                editedNote.Content = content;
+                editedNote.UpdatedAt = DateTimeOffset.Now;
+
+                if (previousIndex > 0)
                 {
-                    Notes.Move(currentIndex, 0);
+                    Notes.Move(previousIndex, 0);
                 }
 
-                SelectedNote = existingNote;
+                SelectedNote = editedNote;
                 OnPropertyChanged(nameof(SelectedNote));
             }
             else
             {
-                var newNote = new Note
+                addedNote = new Note
                 {
                     Id = Guid.NewGuid(),
                     Title = trimmedTitle,
@@ -167,13 +178,37 @@ public sealed class MainWindowViewModel : ViewModelBase
                     UpdatedAt = DateTimeOffset.Now
                 };
 
-                Notes.Insert(0, newNote);
-                SelectedNote = newNote;
+                Notes.Insert(0, addedNote);
+                SelectedNote = addedNote;
             }
 
             Title = trimmedTitle;
             _storage.SaveNotes(Notes);
-            StatusMessage = $"Zapisano notatkę „{trimmedTitle}”.";
+            StatusMessage = "Zapisano";
+        }
+        catch (Exception ex)
+        {
+            if (addedNote is not null)
+            {
+                Notes.Remove(addedNote);
+                SelectedNote = null;
+            }
+            else if (editedNote is not null && previousTitle is not null && previousContent is not null)
+            {
+                editedNote.Title = previousTitle;
+                editedNote.Content = previousContent;
+                editedNote.UpdatedAt = previousUpdatedAt;
+
+                var currentIndex = Notes.IndexOf(editedNote);
+                if (previousIndex >= 0 && currentIndex >= 0 && currentIndex != previousIndex)
+                {
+                    Notes.Move(currentIndex, previousIndex);
+                }
+
+                SelectedNote = editedNote;
+            }
+
+            StatusMessage = $"Nie udało się zapisać: {ex.Message}";
         }
         finally
         {

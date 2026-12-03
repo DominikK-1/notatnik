@@ -22,6 +22,11 @@ public sealed class MainWindowViewModelTests : IDisposable
     {
         if (Directory.Exists(_tempDirectory))
         {
+            foreach (var file in Directory.GetFiles(_tempDirectory))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+
             Directory.Delete(_tempDirectory, recursive: true);
         }
     }
@@ -153,5 +158,38 @@ public sealed class MainWindowViewModelTests : IDisposable
         Assert.Null(vm.SelectedNote);
         Assert.Equal(string.Empty, vm.Title);
         Assert.Empty(_storage.LoadNotes().Notes);
+    }
+
+    [Fact]
+    public void SaveNote_WhenFileIsReadOnly_ReportsErrorAndRecoversAfterUnlock()
+    {
+        var vm = new MainWindowViewModel(_storage)
+        {
+            Title = "Pierwsza",
+            Content = "Treść"
+        };
+        vm.SaveNoteCommand.Execute(null);
+        Assert.Equal("Zapisano", vm.StatusMessage);
+
+        File.SetAttributes(_storage.FilePath, FileAttributes.ReadOnly);
+        try
+        {
+            vm.NewNoteCommand.Execute(null);
+            vm.Title = "Zablokowana";
+            vm.Content = "Nie powinno się zapisać";
+            vm.SaveNoteCommand.Execute(null);
+
+            Assert.StartsWith("Nie udało się zapisać:", vm.StatusMessage);
+            Assert.Single(vm.Notes);
+        }
+        finally
+        {
+            File.SetAttributes(_storage.FilePath, FileAttributes.Normal);
+        }
+
+        vm.SaveNoteCommand.Execute(null);
+
+        Assert.Equal("Zapisano", vm.StatusMessage);
+        Assert.Equal(2, vm.Notes.Count);
     }
 }

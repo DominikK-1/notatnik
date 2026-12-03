@@ -86,19 +86,18 @@
                      VerticalAlignment="Stretch"
                      PlaceholderText="Wpisz treść notatki..." />
 
-            <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,4,0,0">
-                <TextBlock Grid.Column="0"
-                           Text="{Binding StatusMessage}"
-                           VerticalAlignment="Center"
-                           Opacity="0.75"
-                           TextTrimming="CharacterEllipsis" />
-
-                <Button Grid.Column="1"
-                        Content="Zapisz"
+            <StackPanel Grid.Row="4" Spacing="6" Margin="0,4,0,0">
+                <Button Content="Zapisz"
                         Classes="accent"
+                        HorizontalAlignment="Right"
                         Padding="24,8"
                         Command="{Binding SaveNoteCommand}" />
-            </Grid>
+
+                <TextBlock Name="StatusText"
+                           Text="{Binding StatusMessage}"
+                           Opacity="0.8"
+                           TextWrapping="Wrap" />
+            </StackPanel>
         </Grid>
     </Grid>
 </Window>
