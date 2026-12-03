@@ -133,17 +133,18 @@ public partial class NoteStorage
               .Append(note.UpdatedAt.ToString(DateFormat, CultureInfo.InvariantCulture))
               .Append(" — ")
               .Append(singleLineTitle)
-              .Append('\n')
               .Append('\n');
 
             if (!string.IsNullOrEmpty(normalizedContent))
             {
-                sb.Append(normalizedContent).Append('\n');
+                sb.Append('\n')
+                  .Append(normalizedContent)
+                  .Append('\n');
             }
 
             if (i < ordered.Count - 1)
             {
-                sb.Append("\n\n");
+                sb.Append('\n');
             }
         }
 
